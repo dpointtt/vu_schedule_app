@@ -8,6 +8,8 @@ class StorageService {
   StorageService._();
 
   static const String appLanguage = 'appLanguage';
+  static const String hiddenSubjectsKey = 'hiddenSubjects';
+  static const String additionalScheduleIdsKey = 'additionalScheduleIds';
 
   static Future<SharedPreferences> _prefs() {
     return SharedPreferences.getInstance();
@@ -23,23 +25,41 @@ class StorageService {
     }
 
     try {
-      return AppLanguage.fromJson(
-        jsonDecode(value) as Map<String, dynamic>,
-      );
+      return AppLanguage.fromJson(jsonDecode(value) as Map<String, dynamic>);
     } catch (_) {
       return AppLanguage.lithuanian;
     }
   }
 
-  static Future<void> setLanguage(
-      AppLanguage value,
-      ) async {
+  static Future<void> setLanguage(AppLanguage value) async {
     final prefs = await _prefs();
 
-    await prefs.setString(
-      appLanguage,
-      jsonEncode(value.toJson()),
-    );
+    await prefs.setString(appLanguage, jsonEncode(value.toJson()));
   }
 
+  static Future<Set<String>> getHiddenSubjects() async {
+    final prefs = await _prefs();
+    return (prefs.getStringList(hiddenSubjectsKey) ?? const <String>[]).toSet();
+  }
+
+  static Future<void> setHiddenSubjects(Set<String> subjects) async {
+    final prefs = await _prefs();
+    await prefs.setStringList(hiddenSubjectsKey, subjects.toList());
+  }
+
+  static Future<Set<int>> getAdditionalScheduleIds() async {
+    final prefs = await _prefs();
+    return (prefs.getStringList(additionalScheduleIdsKey) ?? const <String>[])
+        .map(int.tryParse)
+        .whereType<int>()
+        .toSet();
+  }
+
+  static Future<void> setAdditionalScheduleIds(Set<int> ids) async {
+    final prefs = await _prefs();
+    await prefs.setStringList(
+      additionalScheduleIdsKey,
+      ids.map((id) => id.toString()).toList(),
+    );
+  }
 }

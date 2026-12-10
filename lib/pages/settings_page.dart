@@ -7,6 +7,7 @@ import 'package:vu_schedule_app/db/app_database.dart';
 import 'package:vu_schedule_app/db/database.dart';
 import 'package:vu_schedule_app/db/repositories/schedule_repository.dart';
 import 'package:vu_schedule_app/pages/settings_selection_page.dart';
+import 'package:vu_schedule_app/pages/hidden_subjects_page.dart';
 import 'package:vu_schedule_app/pages/subgroups_selection_page.dart';
 import 'package:vu_schedule_app/parser/schedule_parser.dart';
 import 'package:vu_schedule_app/styles/colors.dart';
@@ -42,7 +43,8 @@ class _SettingsPageState extends State<SettingsPage> {
   final ScheduleRepository scheduleRepository = ScheduleRepository(database);
 
   Schedule? activeSchedule;
-  List<Schedule> allSchedules = [];
+  List<Schedule> additionalSchedules = [];
+  Map<int, ScheduleStats> additionalStats = {};
   ScheduleStats stats = ScheduleStats(
     eventsCount: 0,
     subjectsCount: 0,
@@ -60,20 +62,30 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _loadScheduleData() async {
     final schedules = await scheduleRepository.getAllSchedules();
+    final additionalIds = await StorageService.getAdditionalScheduleIds();
     final active = await scheduleRepository.getActiveSchedule();
+    final additional = schedules
+        .where((schedule) => additionalIds.contains(schedule.id))
+        .toList();
+    final loadedAdditionalStats = <int, ScheduleStats>{};
+    for (final schedule in additional) {
+      loadedAdditionalStats[schedule.id] = await scheduleRepository
+          .getStatsForSchedule(schedule.id);
+    }
     final loadedStats = active != null
         ? await scheduleRepository.getStatsForSchedule(active.id)
         : ScheduleStats(
-      eventsCount: 0,
-      subjectsCount: 0,
-      firstEventStart: null,
-      lastEventStart: null,
-    );
+            eventsCount: 0,
+            subjectsCount: 0,
+            firstEventStart: null,
+            lastEventStart: null,
+          );
 
     if (!mounted) return;
 
     setState(() {
-      allSchedules = schedules;
+      additionalSchedules = additional;
+      additionalStats = loadedAdditionalStats;
       activeSchedule = active;
       stats = loadedStats;
     });
@@ -89,7 +101,7 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
-  Future<void> _selectIcsFile() async {
+  Future<void> _selectIcsFile({bool additional = false}) async {
     await _runAsyncAction(() async {
       final file = await FilePicker.pickFile(
         type: FileType.custom,
@@ -114,54 +126,83 @@ class _SettingsPageState extends State<SettingsPage> {
         return;
       }
 
-      final scheduleName = schedule.name ??
-          AppLocalizations.of(context)!.scheduleUnnamed(_formatDate(DateTime.now()));
-      final existingSchedule =
-      await scheduleRepository.getScheduleByName(scheduleName);
-
-      if (existingSchedule != null) {
-        if (!mounted) return;
-
-        final shouldImportAgain = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            backgroundColor: secondaryColor,
-            title: Text(
-              AppLocalizations.of(context)!.scheduleAlreadyExistsTitle,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: textColor,
-              ),
-            ),
-            content: Text(
-              AppLocalizations.of(context)!.scheduleAlreadyExistsMessage(scheduleName),
-              style: TextStyle(color: textColor),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: Text(
-                  AppLocalizations.of(context)!.cancel,
-                  style: TextStyle(color: textColor.withValues(alpha: 0.6)),
-                ),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(
-                  AppLocalizations.of(context)!.upload,
-                  style: TextStyle(color: accentColor),
-                ),
-              ),
-            ],
-          ),
+      final scheduleName =
+          schedule.name ??
+          AppLocalizations.of(
+            context,
+          )!.scheduleUnnamed(_formatDate(DateTime.now()));
+      if (additional) {
+        final additionalIds = await StorageService.getAdditionalScheduleIds();
+        final existing = await scheduleRepository.getScheduleByName(
+          scheduleName,
+        );
+        if (existing != null && additionalIds.contains(existing.id)) {
+          await scheduleRepository.reImportAdditionalSchedule(
+            schedule,
+            existing.id,
+          );
+        } else {
+          final added = await scheduleRepository.addAdditionalSchedule(
+            schedule,
+            scheduleName,
+          );
+          additionalIds.add(added.id);
+          await StorageService.setAdditionalScheduleIds(additionalIds);
+        }
+      } else {
+        final existingSchedule = await scheduleRepository.getScheduleByName(
+          scheduleName,
         );
 
-        if (shouldImportAgain != true) return;
+        if (existingSchedule != null) {
+          if (!mounted) return;
 
-        await scheduleRepository.reImportEvents(schedule, existingSchedule.id);
-      } else {
-        await scheduleRepository.importEvents(schedule, scheduleName);
+          final shouldImportAgain = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              backgroundColor: secondaryColor,
+              title: Text(
+                AppLocalizations.of(context)!.scheduleAlreadyExistsTitle,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: textColor,
+                ),
+              ),
+              content: Text(
+                AppLocalizations.of(
+                  context,
+                )!.scheduleAlreadyExistsMessage(scheduleName),
+                style: TextStyle(color: textColor),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: Text(
+                    AppLocalizations.of(context)!.cancel,
+                    style: TextStyle(color: textColor.withValues(alpha: 0.6)),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: Text(
+                    AppLocalizations.of(context)!.upload,
+                    style: TextStyle(color: accentColor),
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          if (shouldImportAgain != true) return;
+
+          await scheduleRepository.reImportEvents(
+            schedule,
+            existingSchedule.id,
+          );
+        } else {
+          await scheduleRepository.importEvents(schedule, scheduleName);
+        }
       }
 
       settingsChanged = true;
@@ -207,49 +248,100 @@ class _SettingsPageState extends State<SettingsPage> {
     settingsChanged = true;
   }
 
-  Future<void> _openScheduleSwitcher() async {
-    final selected = await showDialog<Schedule>(
+  Future<void> _openHiddenSubjects() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const HiddenSubjectsPage()),
+    );
+    settingsChanged = true;
+    await _loadSettings();
+  }
+
+  Future<void> _confirmDeleteAdditionalSchedule(Schedule schedule) async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => SimpleDialog(
+      builder: (context) => AlertDialog(
         backgroundColor: secondaryColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Text(
-          AppLocalizations.of(context)!.changeSchedule,
+          l10n.removeAdditionalCalendarTitle,
           style: TextStyle(color: textColor, fontWeight: FontWeight.bold),
         ),
-        children: allSchedules.map((schedule) {
-          final isActive = schedule.id == activeSchedule?.id;
-
-          return SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, schedule),
-            child: Row(
-              children: [
-                Icon(
-                  isActive ? Icons.check_circle : Icons.circle_outlined,
-                  color: isActive ? Colors.green : textColor.withValues(alpha: 0.4),
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    schedule.scheduleName,
-                    style: TextStyle(color: textColor),
-                  ),
-                ),
-              ],
+        content: Text(
+          l10n.removeAdditionalCalendarMessage(schedule.scheduleName),
+          style: TextStyle(color: textColor),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l10n.cancel, style: TextStyle(color: textColor)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              l10n.remove,
+              style: const TextStyle(color: Colors.redAccent),
             ),
-          );
-        }).toList(),
+          ),
+        ],
       ),
     );
+    if (confirmed != true) return;
 
-    if (selected == null || selected.id == activeSchedule?.id) return;
+    await _runAsyncAction(() async {
+      await scheduleRepository.deleteAdditionalSchedule(schedule.id);
+      final ids = await StorageService.getAdditionalScheduleIds();
+      ids.remove(schedule.id);
+      await StorageService.setAdditionalScheduleIds(ids);
+      settingsChanged = true;
+      await _loadScheduleData();
+    });
+  }
 
-    await scheduleRepository.setActiveSchedule(selected.id);
+  Future<void> _confirmDeleteMainSchedule() async {
+    final schedule = activeSchedule;
+    if (schedule == null) return;
 
-    settingsChanged = true;
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: secondaryColor,
+        title: Text(
+          l10n.removeMainScheduleTitle,
+          style: TextStyle(color: textColor, fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          l10n.removeMainScheduleMessage(schedule.scheduleName),
+          style: TextStyle(color: textColor),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l10n.cancel, style: TextStyle(color: textColor)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              l10n.remove,
+              style: const TextStyle(color: Colors.redAccent),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
 
-    await _loadScheduleData();
+    await _runAsyncAction(() async {
+      final additionalIds = await StorageService.getAdditionalScheduleIds();
+      await scheduleRepository.deleteMainScheduleAndAdditional(
+        schedule.id,
+        additionalIds,
+      );
+      await StorageService.setAdditionalScheduleIds({});
+      settingsChanged = true;
+      await _loadScheduleData();
+    });
   }
 
   Future<void> _showScheduleSourceInfo() async {
@@ -296,13 +388,18 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 IconButton(
-                  icon: Icon(Icons.copy, color: textColor.withValues(alpha: 0.6)),
+                  icon: Icon(
+                    Icons.copy,
+                    color: textColor.withValues(alpha: 0.6),
+                  ),
                   onPressed: () {
                     Clipboard.setData(
                       const ClipboardData(text: 'https://tvarkarasciai.vu.lt'),
                     );
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(AppLocalizations.of(context)!.linkCopied)),
+                      SnackBar(
+                        content: Text(AppLocalizations.of(context)!.linkCopied),
+                      ),
                     );
                   },
                 ),
@@ -369,29 +466,20 @@ class _SettingsPageState extends State<SettingsPage> {
 
               const SizedBox(height: 14),
 
-              _ScheduleStatusCard(
+              _CalendarStackCard(
                 activeSchedule: activeSchedule,
                 stats: stats,
+                additionalSchedules: additionalSchedules,
+                additionalStats: additionalStats,
+                onDelete: _confirmDeleteAdditionalSchedule,
+                onDeleteMain: _confirmDeleteMainSchedule,
+                onUploadMain: () => _selectIcsFile(),
+                onAdd: activeSchedule == null
+                    ? null
+                    : () => _selectIcsFile(additional: true),
               ),
 
               const SizedBox(height: 12),
-
-              if (allSchedules.length > 1) ...[
-                _ActionButton(
-                  icon: Icons.swap_horiz,
-                  label: AppLocalizations.of(context)!.changeSchedule,
-                  onTap: _openScheduleSwitcher,
-                ),
-                const SizedBox(height: 10),
-              ],
-
-              _ActionButton(
-                icon: Icons.upload_file,
-                label: AppLocalizations.of(context)!.uploadSchedule,
-                onTap: _selectIcsFile,
-              ),
-
-              const SizedBox(height: 10),
 
               _ActionButton(
                 icon: Icons.help_outline,
@@ -412,6 +500,14 @@ class _SettingsPageState extends State<SettingsPage> {
                     value: AppLocalizations.of(context)!.chooseSubgroups,
                     enabled: stats.subjectsCount > 0,
                     onTap: _openSubgroupsSelection,
+                  ),
+                  _SettingsTile(
+                    title: AppLocalizations.of(context)!.hiddenSubjects,
+                    value: AppLocalizations.of(
+                      context,
+                    )!.hiddenSubjectsDescription,
+                    enabled: stats.subjectsCount > 0,
+                    onTap: _openHiddenSubjects,
                   ),
                 ],
               ),
@@ -445,89 +541,216 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-class _ScheduleStatusCard extends StatelessWidget {
+class _CalendarStackCard extends StatelessWidget {
   final Schedule? activeSchedule;
   final ScheduleStats stats;
+  final List<Schedule> additionalSchedules;
+  final Map<int, ScheduleStats> additionalStats;
+  final ValueChanged<Schedule> onDelete;
+  final VoidCallback onDeleteMain;
+  final VoidCallback onUploadMain;
+  final VoidCallback? onAdd;
 
-  const _ScheduleStatusCard({
+  const _CalendarStackCard({
     required this.activeSchedule,
     required this.stats,
+    required this.additionalSchedules,
+    required this.additionalStats,
+    required this.onDelete,
+    required this.onDeleteMain,
+    required this.onUploadMain,
+    required this.onAdd,
   });
+
+  Color _rowColor(int depth) => Color.lerp(
+    secondaryColor,
+    Colors.black,
+    (depth * 0.07).clamp(0.0, 0.7).toDouble(),
+  )!;
 
   @override
   Widget build(BuildContext context) {
-    final isMissing = activeSchedule == null;
-
     return Container(
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: secondaryColor,
         borderRadius: BorderRadius.circular(17),
         border: Border.all(color: textColor.withValues(alpha: 0.08)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
         children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Icon(Icons.calendar_month, color: textColor, size: 42),
-              Positioned(
-                right: -6,
-                top: -6,
-                child: Icon(
-                  isMissing ? Icons.warning_rounded : Icons.check_circle,
-                  color: isMissing ? Colors.amber : Colors.green,
-                  size: 20,
-                ),
-              ),
-            ],
+          _CalendarRow(
+            scheduleName:
+                activeSchedule?.scheduleName ??
+                AppLocalizations.of(context)!.scheduleMissing,
+            stats: stats,
+            color: secondaryColor,
+            isMain: true,
+            isMissing: activeSchedule == null,
+            onDelete: activeSchedule == null ? null : onDeleteMain,
+            onUpload: onUploadMain,
           ),
+          for (var index = 0; index < additionalSchedules.length; index++)
+            _CalendarRow(
+              scheduleName: additionalSchedules[index].scheduleName,
+              stats: additionalStats[additionalSchedules[index].id]!,
+              color: _rowColor(index + 1),
+              onDelete: () => onDelete(additionalSchedules[index]),
+            ),
+          _AddCalendarRow(
+            color: _rowColor(additionalSchedules.length + 1),
+            onTap: onAdd,
+          ),
+        ],
+      ),
+    );
+  }
+}
 
+class _CalendarRow extends StatelessWidget {
+  final String scheduleName;
+  final ScheduleStats stats;
+  final Color color;
+  final bool isMain;
+  final bool isMissing;
+  final VoidCallback? onDelete;
+  final VoidCallback? onUpload;
+
+  const _CalendarRow({
+    required this.scheduleName,
+    required this.stats,
+    required this.color,
+    this.isMain = false,
+    this.isMissing = false,
+    this.onDelete,
+    this.onUpload,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = textColor.withValues(alpha: 0.65);
+    return Container(
+      color: color,
+      padding: EdgeInsets.symmetric(horizontal: 16, vertical: isMain ? 17 : 14),
+      child: Row(
+        children: [
+          if (isMain)
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(Icons.calendar_month, color: textColor, size: 38),
+                Positioned(
+                  right: -5,
+                  top: -5,
+                  child: Icon(
+                    isMissing ? Icons.warning_rounded : Icons.check_circle,
+                    color: isMissing ? Colors.amber : Colors.green,
+                    size: 18,
+                  ),
+                ),
+              ],
+            )
+          else
+            Icon(Icons.calendar_month_outlined, color: muted, size: 28),
           const SizedBox(width: 14),
-
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isMissing
-                      ? AppLocalizations.of(context)!.scheduleMissing
-                      : activeSchedule!.scheduleName,
+                  scheduleName,
                   style: TextStyle(
                     color: textColor,
-                    fontSize: 16,
+                    fontSize: isMain ? 16 : 15,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-
                 if (!isMissing) ...[
                   const SizedBox(height: 4),
                   Text(
-                    AppLocalizations.of(context)!.scheduleStats(stats.subjectsCount, stats.eventsCount),
-                    style: TextStyle(
-                      color: textColor.withValues(alpha: 0.6),
-                      fontSize: 13,
-                    ),
+                    AppLocalizations.of(
+                      context,
+                    )!.scheduleStats(stats.eventsCount, stats.subjectsCount),
+                    style: TextStyle(color: muted, fontSize: 13),
                   ),
-                  if (stats.firstEventStart != null && stats.lastEventStart != null) ...[
+                  if (stats.firstEventStart != null &&
+                      stats.lastEventStart != null) ...[
                     const SizedBox(height: 2),
                     Text(
                       AppLocalizations.of(context)!.scheduleDateRange(
-                        _formatDate(stats.firstEventStart!),
                         _formatDate(stats.lastEventStart!),
+                        _formatDate(stats.firstEventStart!),
                       ),
-                      style: TextStyle(
-                        color: textColor.withValues(alpha: 0.6),
-                        fontSize: 13,
-                      ),
+                      style: TextStyle(color: muted, fontSize: 13),
                     ),
                   ],
                 ],
               ],
             ),
           ),
+          if (isMain && isMissing)
+            IconButton(
+              tooltip: AppLocalizations.of(context)!.uploadSchedule,
+              onPressed: onUpload,
+              icon: Icon(Icons.upload_file, color: textColor),
+            )
+          else if (isMain)
+            IconButton(
+              tooltip: AppLocalizations.of(context)!.remove,
+              onPressed: onDelete,
+              icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+            )
+          else
+            IconButton(
+              tooltip: AppLocalizations.of(context)!.remove,
+              onPressed: onDelete,
+              icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+            ),
         ],
+      ),
+    );
+  }
+}
+
+class _AddCalendarRow extends StatelessWidget {
+  final Color color;
+  final VoidCallback? onTap;
+
+  const _AddCalendarRow({required this.color, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Material(
+      color: color,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          width: double.infinity,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.add,
+                  color: textColor.withValues(alpha: onTap == null ? 0.4 : 1.0),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  l10n.additionalCalendar,
+                  style: TextStyle(
+                    color: textColor.withValues(
+                      alpha: onTap == null ? 0.4 : 1.0,
+                    ),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

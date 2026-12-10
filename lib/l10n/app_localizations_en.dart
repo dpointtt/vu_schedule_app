@@ -127,6 +127,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get uploadSchedule => 'Upload schedule';
 
   @override
+  String get additionalCalendar => 'Add an additional schedule';
+
+  @override
+  String get hiddenSubjects => 'Hidden subjects';
+
+  @override
+  String get hiddenSubjectsDescription =>
+      'Choose subjects to hide from your schedule.';
+
+  @override
+  String get removeAdditionalCalendarTitle => 'Delete additional calendar?';
+
+  @override
+  String removeAdditionalCalendarMessage(Object name) {
+    return 'Delete “$name” and all its subjects and classes? This action cannot be undone.';
+  }
+
+  @override
+  String get removeMainScheduleTitle => 'Delete main schedule?';
+
+  @override
+  String removeMainScheduleMessage(Object name) {
+    return 'Delete “$name” and all additional schedules with their subjects and classes? This action cannot be undone.';
+  }
+
+  @override
   String get whereToGetSchedule => 'Where can I get the schedule file?';
 
   @override

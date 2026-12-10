@@ -129,6 +129,32 @@ class AppLocalizationsLt extends AppLocalizations {
   String get uploadSchedule => 'Įkelti tvarkaraštį';
 
   @override
+  String get additionalCalendar => 'Pridėti papildomą tvarkaraštį';
+
+  @override
+  String get hiddenSubjects => 'Paslėpti dalykai';
+
+  @override
+  String get hiddenSubjectsDescription =>
+      'Pasirinkite dalykus, kurių nenorite matyti tvarkaraštyje.';
+
+  @override
+  String get removeAdditionalCalendarTitle => 'Pašalinti papildomą kalendorių?';
+
+  @override
+  String removeAdditionalCalendarMessage(Object name) {
+    return 'Pašalinti kalendorių „$name“ kartu su visais jo dalykais ir užsiėmimais? Šio veiksmo atšaukti negalima.';
+  }
+
+  @override
+  String get removeMainScheduleTitle => 'Pašalinti pagrindinį tvarkaraštį?';
+
+  @override
+  String removeMainScheduleMessage(Object name) {
+    return 'Pašalinti „$name“ ir visus papildomus tvarkaraščius kartu su jų dalykais ir užsiėmimais? Šio veiksmo atšaukti negalima.';
+  }
+
+  @override
   String get whereToGetSchedule => 'Kur gauti tvarkaraščio failą?';
 
   @override

@@ -129,6 +129,32 @@ class AppLocalizationsUk extends AppLocalizations {
   String get uploadSchedule => 'Завантажити розклад';
 
   @override
+  String get additionalCalendar => 'Додати додатковий розклад';
+
+  @override
+  String get hiddenSubjects => 'Приховані предмети';
+
+  @override
+  String get hiddenSubjectsDescription =>
+      'Виберіть предмети, які не потрібно показувати в розкладі.';
+
+  @override
+  String get removeAdditionalCalendarTitle => 'Видалити додатковий календар?';
+
+  @override
+  String removeAdditionalCalendarMessage(Object name) {
+    return 'Видалити календар «$name» разом з усіма його предметами та заняттями? Цю дію не можна скасувати.';
+  }
+
+  @override
+  String get removeMainScheduleTitle => 'Видалити основний розклад?';
+
+  @override
+  String removeMainScheduleMessage(Object name) {
+    return 'Видалити «$name» і всі додаткові розклади разом з їхніми предметами та заняттями? Цю дію не можна скасувати.';
+  }
+
+  @override
   String get whereToGetSchedule => 'Де взяти файл розкладу?';
 
   @override

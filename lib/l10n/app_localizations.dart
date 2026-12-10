@@ -324,6 +324,48 @@ abstract class AppLocalizations {
   /// **'Įkelti tvarkaraštį'**
   String get uploadSchedule;
 
+  /// No description provided for @additionalCalendar.
+  ///
+  /// In lt, this message translates to:
+  /// **'Pridėti papildomą tvarkaraštį'**
+  String get additionalCalendar;
+
+  /// No description provided for @hiddenSubjects.
+  ///
+  /// In lt, this message translates to:
+  /// **'Paslėpti dalykai'**
+  String get hiddenSubjects;
+
+  /// No description provided for @hiddenSubjectsDescription.
+  ///
+  /// In lt, this message translates to:
+  /// **'Pasirinkite dalykus, kurių nenorite matyti tvarkaraštyje.'**
+  String get hiddenSubjectsDescription;
+
+  /// No description provided for @removeAdditionalCalendarTitle.
+  ///
+  /// In lt, this message translates to:
+  /// **'Pašalinti papildomą kalendorių?'**
+  String get removeAdditionalCalendarTitle;
+
+  /// No description provided for @removeAdditionalCalendarMessage.
+  ///
+  /// In lt, this message translates to:
+  /// **'Pašalinti kalendorių „{name}“ kartu su visais jo dalykais ir užsiėmimais? Šio veiksmo atšaukti negalima.'**
+  String removeAdditionalCalendarMessage(Object name);
+
+  /// No description provided for @removeMainScheduleTitle.
+  ///
+  /// In lt, this message translates to:
+  /// **'Pašalinti pagrindinį tvarkaraštį?'**
+  String get removeMainScheduleTitle;
+
+  /// No description provided for @removeMainScheduleMessage.
+  ///
+  /// In lt, this message translates to:
+  /// **'Pašalinti „{name}“ ir visus papildomus tvarkaraščius kartu su jų dalykais ir užsiėmimais? Šio veiksmo atšaukti negalima.'**
+  String removeMainScheduleMessage(Object name);
+
   /// No description provided for @whereToGetSchedule.
   ///
   /// In lt, this message translates to:

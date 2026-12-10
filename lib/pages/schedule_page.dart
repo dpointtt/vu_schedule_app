@@ -48,7 +48,14 @@ class _SchedulePageState extends State<SchedulePage> {
     currentDate = initialDate;
     _pageController = PageController(initialPage: _initialPage);
     _loadScheduleName();
-    _prefetchAround(currentDate);
+    SettingsRepository.load().then((loaded) {
+      if (!mounted) return;
+      setState(() {
+        settings = loaded;
+        _eventsCache.clear();
+      });
+      _prefetchAround(currentDate);
+    });
     _loadSelectedSubgroups();
   }
 
@@ -68,7 +75,10 @@ class _SchedulePageState extends State<SchedulePage> {
     final cached = _eventsCache[key];
     if (cached != null) return cached;
 
-    final events = await scheduleRepository.getEventsForDay(key);
+    final events = await scheduleRepository.getEventsForDay(
+      key,
+      additionalScheduleIds: settings?.additionalScheduleIds ?? const {},
+    );
     _eventsCache[key] = events;
     _trimCacheIfNeeded();
     return events;
@@ -118,10 +128,17 @@ class _SchedulePageState extends State<SchedulePage> {
   }
 
   List<ScheduleEventWithSubject> _applyFilter(
-      List<ScheduleEventWithSubject> events,
-      ) {
-    if (!showOnlyMine) return events;
-    return events.where(_matchesSelectedSubgroup).toList();
+    List<ScheduleEventWithSubject> events,
+  ) {
+    return events
+        .where(
+          (item) =>
+              !((settings?.hiddenSubjects ?? {}).contains(
+                item.subject?.title,
+              )) &&
+              (!showOnlyMine || _matchesSelectedSubgroup(item)),
+        )
+        .toList();
   }
 
   Future<void> _loadScheduleName() async {
@@ -163,7 +180,8 @@ class _SchedulePageState extends State<SchedulePage> {
     final dataChanged = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => SettingsPage(onLanguageChanged: widget.onLanguageChanged),
+        builder: (_) =>
+            SettingsPage(onLanguageChanged: widget.onLanguageChanged),
       ),
     );
     if (dataChanged == true) {
@@ -204,28 +222,36 @@ class _SchedulePageState extends State<SchedulePage> {
           groupLabel: scheduleName,
         ),
       ),
-      body: PageView.builder(
-        controller: _pageController,
-        onPageChanged: _onPageChanged,
-        itemBuilder: (context, index) {
-          final date = dateForPage(index);
-          final cached = _eventsCache[date];
+      body: settings == null
+          ? const Center(child: CircularProgressIndicator())
+          : PageView.builder(
+              controller: _pageController,
+              onPageChanged: _onPageChanged,
+              itemBuilder: (context, index) {
+                final date = dateForPage(index);
+                final cached = _eventsCache[date];
 
-          if (cached != null) {
-            return _EventsList(scheduleName: scheduleName, events: _applyFilter(cached));
-          }
+                if (cached != null) {
+                  return _EventsList(
+                    scheduleName: scheduleName,
+                    events: _applyFilter(cached),
+                  );
+                }
 
-          return FutureBuilder<List<ScheduleEventWithSubject>>(
-            future: _eventsFor(date),
-            builder: (context, snapshot) {
-              if (!snapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              return _EventsList(scheduleName: scheduleName, events: _applyFilter(snapshot.data!));
-            },
-          );
-        },
-      ),
+                return FutureBuilder<List<ScheduleEventWithSubject>>(
+                  future: _eventsFor(date),
+                  builder: (context, snapshot) {
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    return _EventsList(
+                      scheduleName: scheduleName,
+                      events: _applyFilter(snapshot.data!),
+                    );
+                  },
+                );
+              },
+            ),
     );
   }
 }
@@ -271,7 +297,10 @@ class _EventsList extends StatelessWidget {
           }
           return BreakDivider(
             duration: breakDuration,
-            isNow: EventsDateUtils.isBreakNow(previousEvent.end, nextEvent.start),
+            isNow: EventsDateUtils.isBreakNow(
+              previousEvent.end,
+              nextEvent.start,
+            ),
           );
         }
         final item = events[index ~/ 2];

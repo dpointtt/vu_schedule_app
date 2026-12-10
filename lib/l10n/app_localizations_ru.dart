@@ -129,6 +129,33 @@ class AppLocalizationsRu extends AppLocalizations {
   String get uploadSchedule => 'Загрузить расписание';
 
   @override
+  String get additionalCalendar => 'Добавить дополнительное расписание';
+
+  @override
+  String get hiddenSubjects => 'Скрытые предметы';
+
+  @override
+  String get hiddenSubjectsDescription =>
+      'Выберите предметы, которые не нужно показывать в расписании.';
+
+  @override
+  String get removeAdditionalCalendarTitle =>
+      'Удалить дополнительный календарь?';
+
+  @override
+  String removeAdditionalCalendarMessage(Object name) {
+    return 'Удалить календарь «$name» вместе со всеми его предметами и занятиями? Это действие нельзя отменить.';
+  }
+
+  @override
+  String get removeMainScheduleTitle => 'Удалить основное расписание?';
+
+  @override
+  String removeMainScheduleMessage(Object name) {
+    return 'Удалить «$name» и все дополнительные расписания вместе с их предметами и занятиями? Это действие нельзя отменить.';
+  }
+
+  @override
   String get whereToGetSchedule => 'Где взять файл расписания?';
 
   @override

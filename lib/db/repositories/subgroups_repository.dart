@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:vu_schedule_app/db/app_database.dart';
+import 'package:vu_schedule_app/storage/storage_service.dart';
 
 class SubjectSubgroups {
   final Subject subject;
@@ -14,23 +15,27 @@ class SubgroupsRepository {
   SubgroupsRepository(this.database);
 
   Future<List<SubjectSubgroups>> getSubjectsWithSubgroups() async {
-    final activeSchedule = await (database.select(database.schedules)
-      ..where((row) => row.active.equals(true))
-      ..limit(1))
-        .getSingleOrNull();
+    final activeSchedule =
+        await (database.select(database.schedules)
+              ..where((row) => row.active.equals(true))
+              ..limit(1))
+            .getSingleOrNull();
 
     if (activeSchedule == null) return [];
 
-    final query = database.select(database.scheduleEvents).join([
-      innerJoin(
-        database.subjects,
-        database.subjects.id.equalsExp(database.scheduleEvents.subjectId),
-      ),
-    ])
-      ..where(
-        database.scheduleEvents.scheduleId.equals(activeSchedule.id) &
-        database.scheduleEvents.subgroups.isNotNull(),
-      );
+    final scheduleIds = await StorageService.getAdditionalScheduleIds();
+    scheduleIds.add(activeSchedule.id);
+
+    final query =
+        database.select(database.scheduleEvents).join([
+          innerJoin(
+            database.subjects,
+            database.subjects.id.equalsExp(database.scheduleEvents.subjectId),
+          ),
+        ])..where(
+          database.scheduleEvents.scheduleId.isIn(scheduleIds) &
+              database.scheduleEvents.subgroups.isNotNull(),
+        );
 
     final rows = await query.get();
 
@@ -63,28 +68,28 @@ class SubgroupsRepository {
 
   Future<Map<int, int>> getSelectedSubgroups() async {
     final rows = await database.select(database.subgroups).get();
-    return {
-      for (final row in rows) row.subjectId: row.subgroupNumber,
-    };
+    return {for (final row in rows) row.subjectId: row.subgroupNumber};
   }
 
   Future<void> setSubgroup(int subjectId, int subgroupNumber) {
     return database.transaction(() async {
-      await (database.delete(database.subgroups)
-        ..where((row) => row.subjectId.equals(subjectId)))
-          .go();
-      await database.into(database.subgroups).insert(
-        SubgroupsCompanion.insert(
-          subjectId: subjectId,
-          subgroupNumber: subgroupNumber,
-        ),
-      );
+      await (database.delete(
+        database.subgroups,
+      )..where((row) => row.subjectId.equals(subjectId))).go();
+      await database
+          .into(database.subgroups)
+          .insert(
+            SubgroupsCompanion.insert(
+              subjectId: subjectId,
+              subgroupNumber: subgroupNumber,
+            ),
+          );
     });
   }
 
   Future<void> clearSubgroup(int subjectId) {
-    return (database.delete(database.subgroups)
-      ..where((row) => row.subjectId.equals(subjectId)))
-        .go();
+    return (database.delete(
+      database.subgroups,
+    )..where((row) => row.subjectId.equals(subjectId))).go();
   }
 }

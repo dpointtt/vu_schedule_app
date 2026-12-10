@@ -33,15 +33,15 @@ class ScheduleRepository {
   }
 
   Future<List<ScheduleEvent>> getEventsForSchedule(int scheduleId) {
-    return (database.select(database.scheduleEvents)
-      ..where((row) => row.scheduleId.equals(scheduleId)))
-        .get();
+    return (database.select(
+      database.scheduleEvents,
+    )..where((row) => row.scheduleId.equals(scheduleId))).get();
   }
 
   Future<Schedule?> getActiveSchedule() {
     return (database.select(database.schedules)
-      ..where((row) => row.active.equals(true))
-      ..limit(1))
+          ..where((row) => row.active.equals(true))
+          ..limit(1))
         .getSingleOrNull();
   }
 
@@ -49,10 +49,17 @@ class ScheduleRepository {
     return database.select(database.schedules).get();
   }
 
+  Future<List<Subject>> getSubjectsForSchedule(int scheduleId) {
+    return (database.select(database.subjects)
+          ..where((row) => row.scheduleId.equals(scheduleId))
+          ..orderBy([(row) => OrderingTerm(expression: row.title)]))
+        .get();
+  }
+
   Future<Schedule?> getScheduleByName(String scheduleName) {
     return (database.select(database.schedules)
-      ..where((row) => row.scheduleName.equals(scheduleName))
-      ..limit(1))
+          ..where((row) => row.scheduleName.equals(scheduleName))
+          ..limit(1))
         .getSingleOrNull();
   }
 
@@ -79,41 +86,60 @@ class ScheduleRepository {
     );
   }
 
-  Future<List<ScheduleEventWithSubject>> getEventsForDay(DateTime day) async {
+  Future<List<ScheduleEventWithSubject>> getEventsForDay(
+    DateTime day, {
+    Set<int> additionalScheduleIds = const {},
+  }) async {
     final activeSchedule = await getActiveSchedule();
     if (activeSchedule == null) return [];
 
     final start = DateTime(day.year, day.month, day.day);
     final end = start.add(const Duration(days: 1));
 
-    final query = database.select(database.scheduleEvents).join([
-      leftOuterJoin(
-        database.subjects,
-        database.subjects.id.equalsExp(database.scheduleEvents.subjectId),
-      ),
-    ])
-      ..where(
-        database.scheduleEvents.scheduleId.equals(activeSchedule.id) &
-        database.scheduleEvents.start.isSmallerThanValue(end) &
-        database.scheduleEvents.end.isBiggerThanValue(start),
-      )
-      ..orderBy([OrderingTerm(expression: database.scheduleEvents.start)]);
+    final query =
+        database.select(database.scheduleEvents).join([
+            leftOuterJoin(
+              database.subjects,
+              database.subjects.id.equalsExp(database.scheduleEvents.subjectId),
+            ),
+          ])
+          ..where(
+            database.scheduleEvents.scheduleId.isIn({
+                  activeSchedule.id,
+                  ...additionalScheduleIds,
+                }) &
+                database.scheduleEvents.start.isSmallerThanValue(end) &
+                database.scheduleEvents.end.isBiggerThanValue(start),
+          )
+          ..orderBy([OrderingTerm(expression: database.scheduleEvents.start)]);
 
-    return query.map((row) {
-      return ScheduleEventWithSubject(
-        event: row.readTable(database.scheduleEvents),
-        subject: row.readTableOrNull(database.subjects),
-      );
-    }).get();
+    final uniqueEvents = <String, ScheduleEventWithSubject>{};
+    for (final row in await query.get()) {
+      final event = row.readTable(database.scheduleEvents);
+      final existing = uniqueEvents[event.id];
+      if (existing == null || event.scheduleId == activeSchedule.id) {
+        uniqueEvents[event.id] = ScheduleEventWithSubject(
+          event: event,
+          subject: row.readTableOrNull(database.subjects),
+        );
+      }
+    }
+    return uniqueEvents.values.toList()
+      ..sort((a, b) => a.event.start.compareTo(b.event.start));
   }
 
-  Future<void> importEvents(ParsedSchedule schedule, String scheduleName) async {
+  Future<void> importEvents(
+    ParsedSchedule schedule,
+    String scheduleName,
+  ) async {
     await database.transaction(() async {
       await disableActiveSchedule();
 
-      final scheduleId = await database.into(database.schedules).insert(
-        SchedulesCompanion.insert(scheduleName: scheduleName, active: true),
-      );
+      final scheduleId = await database
+          .into(database.schedules)
+          .insert(
+            SchedulesCompanion.insert(scheduleName: scheduleName, active: true),
+          );
 
       await _insertSubjectsAndEvents(schedule, scheduleId);
     });
@@ -121,60 +147,182 @@ class ScheduleRepository {
 
   Future<void> reImportEvents(ParsedSchedule schedule, int scheduleId) async {
     await database.transaction(() async {
-      final subjectIdsToDelete = await (database.selectOnly(database.subjects)
-        ..addColumns([database.subjects.id])
-        ..where(database.subjects.scheduleId.equals(scheduleId)))
-          .map((row) => row.read(database.subjects.id)!)
-          .get();
+      final subjectIdsToDelete =
+          await (database.selectOnly(database.subjects)
+                ..addColumns([database.subjects.id])
+                ..where(database.subjects.scheduleId.equals(scheduleId)))
+              .map((row) => row.read(database.subjects.id)!)
+              .get();
 
       if (subjectIdsToDelete.isNotEmpty) {
-        await (database.delete(database.subgroups)
-          ..where((row) => row.subjectId.isIn(subjectIdsToDelete)))
-            .go();
+        await (database.delete(
+          database.subgroups,
+        )..where((row) => row.subjectId.isIn(subjectIdsToDelete))).go();
       }
 
-      await (database.delete(database.scheduleEvents)
-        ..where((row) => row.scheduleId.equals(scheduleId)))
-          .go();
+      await (database.delete(
+        database.scheduleEvents,
+      )..where((row) => row.scheduleId.equals(scheduleId))).go();
 
-      await (database.delete(database.subjects)
-        ..where((row) => row.scheduleId.equals(scheduleId)))
-          .go();
+      await (database.delete(
+        database.subjects,
+      )..where((row) => row.scheduleId.equals(scheduleId))).go();
 
       await disableActiveSchedule();
 
       await (database.update(database.schedules)
-        ..where((row) => row.id.equals(scheduleId)))
+            ..where((row) => row.id.equals(scheduleId)))
           .write(const SchedulesCompanion(active: Value(true)));
 
       await _insertSubjectsAndEvents(schedule, scheduleId);
     });
   }
 
-  Future<void> setActiveSchedule(int scheduleId) {
+  Future<Schedule> addAdditionalSchedule(
+    ParsedSchedule schedule,
+    String scheduleName,
+  ) async {
+    var uniqueName = scheduleName;
+    var suffix = 2;
+    while (await getScheduleByName(uniqueName) != null) {
+      uniqueName = '$scheduleName ($suffix)';
+      suffix++;
+    }
+
     return database.transaction(() async {
-      await disableActiveSchedule();
-      await (database.update(database.schedules)
-        ..where((row) => row.id.equals(scheduleId)))
-          .write(const SchedulesCompanion(active: Value(true)));
+      final scheduleId = await database
+          .into(database.schedules)
+          .insert(
+            SchedulesCompanion.insert(scheduleName: uniqueName, active: false),
+          );
+      await _insertSubjectsAndEvents(schedule, scheduleId);
+      return (database.select(
+        database.schedules,
+      )..where((row) => row.id.equals(scheduleId))).getSingle();
+    });
+  }
+
+  Future<void> reImportAdditionalSchedule(
+    ParsedSchedule schedule,
+    int scheduleId,
+  ) async {
+    await database.transaction(() async {
+      final subjectIdsToDelete =
+          await (database.selectOnly(database.subjects)
+                ..addColumns([database.subjects.id])
+                ..where(database.subjects.scheduleId.equals(scheduleId)))
+              .map((row) => row.read(database.subjects.id)!)
+              .get();
+      if (subjectIdsToDelete.isNotEmpty) {
+        await (database.delete(
+          database.subgroups,
+        )..where((row) => row.subjectId.isIn(subjectIdsToDelete))).go();
+      }
+      await (database.delete(
+        database.scheduleEvents,
+      )..where((row) => row.scheduleId.equals(scheduleId))).go();
+      await (database.delete(
+        database.subjects,
+      )..where((row) => row.scheduleId.equals(scheduleId))).go();
+      await _insertSubjectsAndEvents(schedule, scheduleId);
+    });
+  }
+
+  Future<void> deleteAdditionalSchedule(int scheduleId) async {
+    final schedule = await (database.select(
+      database.schedules,
+    )..where((row) => row.id.equals(scheduleId))).getSingleOrNull();
+    if (schedule == null || schedule.active) return;
+
+    await database.transaction(() async {
+      final subjectIds =
+          await (database.selectOnly(database.subjects)
+                ..addColumns([database.subjects.id])
+                ..where(database.subjects.scheduleId.equals(scheduleId)))
+              .map((row) => row.read(database.subjects.id)!)
+              .get();
+
+      if (subjectIds.isNotEmpty) {
+        await (database.delete(
+          database.subgroups,
+        )..where((row) => row.subjectId.isIn(subjectIds))).go();
+        await (database.delete(
+          database.notes,
+        )..where((row) => row.subjectId.isIn(subjectIds))).go();
+      }
+
+      await (database.delete(
+        database.scheduleEvents,
+      )..where((row) => row.scheduleId.equals(scheduleId))).go();
+      await (database.delete(
+        database.subjects,
+      )..where((row) => row.scheduleId.equals(scheduleId))).go();
+      await (database.delete(
+        database.schedules,
+      )..where((row) => row.id.equals(scheduleId))).go();
+    });
+  }
+
+  Future<void> deleteMainScheduleAndAdditional(
+    int mainScheduleId,
+    Set<int> additionalScheduleIds,
+  ) async {
+    final scheduleIds = {mainScheduleId, ...additionalScheduleIds};
+    await database.transaction(() async {
+      final subjectIds =
+          await (database.selectOnly(database.subjects)
+                ..addColumns([database.subjects.id])
+                ..where(database.subjects.scheduleId.isIn(scheduleIds)))
+              .map((row) => row.read(database.subjects.id)!)
+              .get();
+      final eventIds =
+          await (database.selectOnly(database.scheduleEvents)
+                ..addColumns([database.scheduleEvents.id])
+                ..where(database.scheduleEvents.scheduleId.isIn(scheduleIds)))
+              .map((row) => row.read(database.scheduleEvents.id)!)
+              .get();
+
+      if (subjectIds.isNotEmpty || eventIds.isNotEmpty) {
+        await (database.delete(
+          database.subgroups,
+        )..where((row) => row.subjectId.isIn(subjectIds))).go();
+        await (database.delete(database.notes)..where(
+              (row) =>
+                  row.subjectId.isIn(subjectIds) |
+                  row.scheduleEventId.isIn(eventIds),
+            ))
+            .go();
+      }
+
+      await (database.delete(
+        database.scheduleEvents,
+      )..where((row) => row.scheduleId.isIn(scheduleIds))).go();
+      await (database.delete(
+        database.subjects,
+      )..where((row) => row.scheduleId.isIn(scheduleIds))).go();
+      await (database.delete(
+        database.schedules,
+      )..where((row) => row.id.isIn(scheduleIds))).go();
     });
   }
 
   Future<void> _insertSubjectsAndEvents(
-      ParsedSchedule schedule,
-      int scheduleId,
-      ) async {
+    ParsedSchedule schedule,
+    int scheduleId,
+  ) async {
     final subjectIds = <String, int>{};
 
     for (final event in schedule.events) {
       if (subjectIds.containsKey(event.subjectTitle)) continue;
 
-      final subjectId = await database.into(database.subjects).insert(
-        SubjectsCompanion.insert(
-          title: event.subjectTitle,
-          scheduleId: scheduleId,
-        ),
-      );
+      final subjectId = await database
+          .into(database.subjects)
+          .insert(
+            SubjectsCompanion.insert(
+              title: event.subjectTitle,
+              scheduleId: scheduleId,
+            ),
+          );
 
       subjectIds[event.subjectTitle] = subjectId;
     }
@@ -183,7 +331,7 @@ class ScheduleRepository {
       batch.insertAll(
         database.scheduleEvents,
         schedule.events.map(
-              (event) => ScheduleEventsCompanion.insert(
+          (event) => ScheduleEventsCompanion.insert(
             id: event.id,
             scheduleId: scheduleId,
             subjectId: subjectIds[event.subjectTitle]!,
@@ -202,7 +350,7 @@ class ScheduleRepository {
 
   Future<void> disableActiveSchedule() {
     return (database.update(database.schedules)
-      ..where((row) => row.active.equals(true)))
+          ..where((row) => row.active.equals(true)))
         .write(const SchedulesCompanion(active: Value(false)));
   }
 }
